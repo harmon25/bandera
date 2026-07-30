@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-07-29
+
+### Changed (breaking)
+
+- **Bandera is no longer an OTP application.** The `mod:` entry has been
+  removed, so Bandera boots no processes of its own. Add the new
+  `Bandera.Supervisor` to your application's supervision tree instead:
+
+  ```elixir
+  children = [
+    # ... your other children ...
+    Bandera.Supervisor
+  ]
+  ```
+
+  The supervisor starts exactly what your runtime config needs: the ETS read
+  cache (always), a persistence process (Memory/Redis adapters), and the
+  cache-bust notifier when notifications are enabled.
+
+  **Placement matters**: when using `Bandera.Notifications.PhoenixPubSub`,
+  place `Bandera.Supervisor` after `{Phoenix.PubSub, name: MyApp.PubSub}` —
+  the notifier subscribes to your PubSub instance in its `init/1`, and
+  previously crashed releases at boot because Bandera's own OTP application
+  starts before any application that depends on it (unknown registry error).
+  See the README Installation section.
+
+- The `start_on_boot` config option has been removed (it is meaningless now
+  that Bandera boots nothing itself). If you set it, simply delete it and add
+  `Bandera.Supervisor` where you previously started Bandera's children
+  manually.
+
+### Added
+
+- `Bandera.Supervisor`: top-level supervisor replacing `Bandera.Application`.
+  Calls `Bandera.Config.reload/0` on start and builds its children from
+  runtime config at `init/1`.
+
+### Removed
+
+- `Bandera.Application` (replaced by `Bandera.Supervisor`).
+- `start_on_boot` config option.
+
 ## [0.5.0] - 2026-07-14
 
 ### Added

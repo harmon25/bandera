@@ -19,14 +19,17 @@ the LiveView pieces (step 2).
 # mix.exs
 def deps do
   [
-    {:bandera, "~> 0.4"},
+    {:bandera, "~> 0.6"},
     {:phoenix_live_view, "~> 1.0"}
   ]
 end
 ```
 
 Run `mix deps.get`. The dashboard only compiles when `phoenix_live_view` is
-present — without it, Bandera still works as a plain flag library.
+present — without it, Bandera still works as a plain flag library. Make sure
+`Bandera.Supervisor` is in your supervision tree (see the README's
+Installation section) — the dashboard reads and writes flags through the
+processes it starts.
 
 ### 2. Make sure LiveView is wired up
 

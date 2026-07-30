@@ -71,7 +71,7 @@ Add `bandera` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:bandera, "~> 0.4.0"}
+    {:bandera, "~> 0.6.0"}
   ]
 end
 ```
@@ -82,8 +82,25 @@ Then fetch it:
 mix deps.get
 ```
 
-Out of the box Bandera uses an in-memory (ETS) store, so it works with no
-further setup for development and single-node use. The persistence and
+Bandera starts no processes of its own — add its supervisor to your
+application's supervision tree (usually in `lib/my_app/application.ex`):
+
+```elixir
+children = [
+  # ... your other children ...
+  Bandera.Supervisor
+]
+```
+
+The supervisor reads your runtime config and starts only what it needs: the ETS
+read cache (always), a persistence process (Memory/Redis adapters only — the
+Ecto adapter uses your own Repo), and the cache-bust notifier when
+notifications are enabled. If you use the `PhoenixPubSub` notifier, place
+`Bandera.Supervisor` **after** `{Phoenix.PubSub, name: MyApp.PubSub}` so the
+notifier can subscribe on boot.
+
+Out of the box Bandera uses an in-memory (ETS) store, so the supervisor is the
+only setup needed for development and single-node use. The persistence and
 notification backends are optional dependencies; add only the ones you use:
 
 ```elixir
