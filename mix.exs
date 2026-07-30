@@ -1,7 +1,7 @@
 defmodule Bandera.MixProject do
   use Mix.Project
 
-  @version "0.5.0"
+  @version "0.6.0"
   @source_url "https://github.com/ch4s3/bandera"
 
   def project do
@@ -38,8 +38,7 @@ defmodule Bandera.MixProject do
 
   def application do
     [
-      extra_applications: [:logger, :crypto],
-      mod: {Bandera.Application, []}
+      extra_applications: [:logger, :crypto]
     ]
   end
 
