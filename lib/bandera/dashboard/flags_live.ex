@@ -6,9 +6,16 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
     import Bandera.Dashboard.Components
     alias Bandera.Dashboard.Theme
 
+    @usage_refresh_interval 1_000
+
     @impl true
     def mount(_params, _session, socket) do
-      if connected?(socket), do: subscribe_to_changes()
+      usage_status = Bandera.Dashboard.Stale.usage_status()
+
+      if connected?(socket) do
+        subscribe_to_changes()
+        if usage_status == :loading, do: schedule_usage_refresh()
+      end
 
       socket =
         socket
@@ -25,7 +32,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
           sort: :name,
           sort_dir: :asc,
           stale_set: Bandera.Dashboard.Stale.stale_set(),
-          usage_available: Bandera.Dashboard.Stale.usage_available?(),
+          usage_status: usage_status,
           create_error: nil,
           similar_pairs: [],
           base_path: "/"
@@ -90,7 +97,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
           {@create_error}
         </div>
 
-        <.usage_warning :if={not @usage_available} theme={@theme} />
+        <.usage_warning :if={@usage_status != :ready} status={@usage_status} theme={@theme} />
 
         <.similarity_warning :if={@similar_pairs != []} pairs={@similar_pairs} theme={@theme} />
 
@@ -557,18 +564,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
            )}
 
         true ->
-          # String.to_atom is safe here: input is restricted to at most 64 characters
-          # matching ~r/^[a-z][a-z0-9_.]*$/, only reachable from an authenticated dashboard session.
-          flag_atom = String.to_atom(name)
-
-          case Bandera.disable(flag_atom) do
-            {:ok, _} ->
-              {:noreply, socket |> assign(:create_error, nil) |> refresh()}
-
-            {:error, reason} ->
-              {:noreply,
-               assign(socket, :create_error, "Failed to create flag: #{inspect(reason)}")}
-          end
+          create_unless_stored(name, socket)
       end
     end
 
@@ -593,9 +589,52 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
        |> refresh()}
     end
 
+    # Creating a flag writes its boolean gate off, so it must not run for a flag
+    # the store already holds: that would switch a flag that is on off for
+    # everyone. Asks the persistent store (all_flag_names/0 skips the node cache),
+    # so a flag another node just wrote counts too.
+    defp create_unless_stored(name, socket) do
+      case Bandera.all_flag_names() do
+        {:ok, names} ->
+          if Enum.any?(names, &(Atom.to_string(&1) == name)) do
+            {:noreply,
+             assign(socket, :create_error, "That flag already exists, so nothing was changed.")}
+          else
+            create(name, socket)
+          end
+
+        {:error, reason} ->
+          {:noreply, assign(socket, :create_error, "Failed to create flag: #{inspect(reason)}")}
+      end
+    end
+
+    defp create(name, socket) do
+      # String.to_atom is safe here: input is restricted to at most 64 characters
+      # matching ~r/^[a-z][a-z0-9_.]*$/, only reachable from an authenticated dashboard session.
+      flag_atom = String.to_atom(name)
+
+      case Bandera.disable(flag_atom) do
+        {:ok, _} ->
+          {:noreply, socket |> assign(:create_error, nil) |> refresh()}
+
+        {:error, reason} ->
+          {:noreply, assign(socket, :create_error, "Failed to create flag: #{inspect(reason)}")}
+      end
+    end
+
     @impl true
     def handle_info({:bandera_change, _flag, _id}, socket) do
       {:noreply, refresh(socket)}
+    end
+
+    def handle_info(:refresh_usage, socket) do
+      socket = refresh_usage(socket)
+
+      if socket.assigns.usage_status == :loading do
+        schedule_usage_refresh()
+      end
+
+      {:noreply, socket}
     end
 
     def handle_info(_msg, socket), do: {:noreply, socket}
@@ -785,9 +824,13 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
     defp refresh(socket) do
       socket
       |> load_flags()
-      |> assign(
+      |> refresh_usage()
+    end
+
+    defp refresh_usage(socket) do
+      assign(socket,
         stale_set: Bandera.Dashboard.Stale.stale_set(),
-        usage_available: Bandera.Dashboard.Stale.usage_available?()
+        usage_status: Bandera.Dashboard.Stale.usage_status()
       )
     end
 
@@ -805,6 +848,9 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
         _ -> :ok
       end
     end
+
+    defp schedule_usage_refresh,
+      do: Process.send_after(self(), :refresh_usage, @usage_refresh_interval)
 
     defp percentage_kind("actors"), do: {:ok, :actors}
     defp percentage_kind("time"), do: {:ok, :time}

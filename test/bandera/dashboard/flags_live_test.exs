@@ -579,6 +579,28 @@ defmodule Bandera.Dashboard.FlagsLiveTest do
     assert html =~ "Stale flag detection is unavailable"
   end
 
+  test "GIVEN persisted usage is loading WHEN it becomes ready THEN the dashboard refreshes", %{
+    conn: conn
+  } do
+    start_supervised!(Bandera.Usage)
+    {:ok, true} = Bandera.enable(:billing_invoices)
+    :sys.replace_state(Bandera.Usage, fn state -> %{state | loaded?: false} end)
+
+    {:ok, live, html} = live(conn, "/flags")
+
+    assert html =~ "Usage history is loading"
+    refute html =~ "Never evaluated"
+
+    old_time = DateTime.add(DateTime.utc_now(), -40 * 86_400, :second)
+    :ets.insert(Bandera.Usage, {:billing_invoices, old_time})
+    :sys.replace_state(Bandera.Usage, fn state -> %{state | loaded?: true} end)
+
+    assert eventually(fn ->
+             html = render(live)
+             html =~ "Stale — last seen 40d ago" and not (html =~ "Usage history is loading")
+           end)
+  end
+
   test "stale flag shows ⚠ icon when Usage is running and flag is stale", %{conn: conn} do
     start_supervised!(Bandera.Usage)
     {:ok, true} = Bandera.enable(:billing_invoices)
@@ -699,6 +721,27 @@ defmodule Bandera.Dashboard.FlagsLiveTest do
       assert html =~ "billing.invoices_v2"
     end
 
+    test "an existing flag's name leaves the flag as it is and says it exists", %{conn: conn} do
+      {:ok, true} = Bandera.enable(:already_on)
+      {:ok, live, _html} = live(conn, "/flags")
+
+      html = render_submit(live, "create_flag", %{"flag_name" => "already_on"})
+
+      assert Bandera.enabled?(:already_on)
+      assert html =~ "already exists"
+    end
+
+    test "an existing flag with only an actor gate gets no boolean gate", %{conn: conn} do
+      {:ok, true} = Bandera.enable(:actor_only, for_actor: "user-1")
+      {:ok, live, _html} = live(conn, "/flags")
+
+      html = render_submit(live, "create_flag", %{"flag_name" => "actor_only"})
+
+      {:ok, flag} = Bandera.get_flag(:actor_only)
+      assert [%{type: :actor}] = flag.gates
+      assert html =~ "already exists"
+    end
+
     test "name exceeding 64 characters shows inline error", %{conn: conn} do
       {:ok, live, _html} = live(conn, "/flags")
       long_name = String.duplicate("a", 65)
@@ -782,5 +825,19 @@ defmodule Bandera.Dashboard.FlagsLiveTest do
     Enum.find(flag.gates, fn g ->
       g.type == type and to_string(g.for) == to_string(target)
     end)
+  end
+
+  defp eventually(fun, timeout \\ 2_000, interval \\ 10) do
+    cond do
+      fun.() ->
+        true
+
+      timeout <= 0 ->
+        false
+
+      true ->
+        Process.sleep(interval)
+        eventually(fun, timeout - interval, interval)
+    end
   end
 end
