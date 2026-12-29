@@ -100,11 +100,12 @@ defmodule Bandera.DevPreview.Endpoint do
   plug(Bandera.DevPreview.Router)
 end
 
-# `mix run` already started the :bandera app (in-memory store + cache). Just add
-# a PubSub for the endpoint and the endpoint itself.
+# Bandera starts no processes of its own — add Bandera.Supervisor (in-memory
+# store + cache) alongside a PubSub for the endpoint and the endpoint itself.
 {:ok, _} =
   Supervisor.start_link(
     [
+      Bandera.Supervisor,
       {Phoenix.PubSub, name: Bandera.DevPreview.PubSub},
       Bandera.DevPreview.Endpoint
     ],

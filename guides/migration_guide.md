@@ -29,7 +29,7 @@ In `mix.exs`, replace the dependency:
 {:fun_with_flags, "~> 1.0"},
 
 # after
-{:bandera, "~> 0.4.0"},
+{:bandera, "~> 0.6.0"},
 ```
 
 Keep whichever backend deps you already had (`ecto_sql`, `redix`,
@@ -41,6 +41,21 @@ If you adopt the test layer (step 7), also add:
 ```
 
 Then run `mix deps.get`.
+
+Unlike fun_with_flags, Bandera is not an OTP application — it starts nothing
+on its own. Add its supervisor to your application's supervision tree (after
+your Repo and, if you use the PhoenixPubSub notifier, after
+`{Phoenix.PubSub, name: MyApp.PubSub}`):
+
+```elixir
+children = [
+  # ... your other children ...
+  Bandera.Supervisor
+]
+```
+
+The supervisor starts exactly what your runtime config needs (read cache, a
+persistence process for the Memory/Redis adapters, the cache-bust notifier).
 
 ## Step 2: Rename the API calls
 
